@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>Registre de Clés - Firebase</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<style>
+body {
+  font-family: Arial, sans-serif;
+  background: #eef2f6;
+  padding: 20px;
+}
+
+.container {
+  max-width: 1000px;
+  margin: auto;
+  background: white;
+  padding: 20px;
+  border-radius: 10px;
+  box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+}
+
+h1 {
+  text-align: center;
+}
+
+input, select, button {
+  width: 100%;
+  padding: 10px;
+  margin-top: 10px;
+  border-radius: 6px;
+  border: 1px solid #ccc;
+}
+
+button {
+  background: #007bff;
+  color: white;
+  font-weight: bold;
+  border: none;
+  cursor: pointer;
+}
+
+button:hover {
+  background: #0056b3;
+}
+
+canvas {
+  border: 2px solid #333;
+  margin-top: 10px;
+  width: 100%;
+  height: 200px;
+  background: white;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 20px;
+}
+
+th, td {
+  padding: 10px;
+  border-bottom: 1px solid #ddd;
+  text-align: center;
+}
+
+th {
+  background: #007bff;
+  color: white;
+}
+
+.signature-img {
+  max-width: 140px;
+}
+
+.delete-btn {
+  color: red;
+  cursor: pointer;
+  font-weight: bold;
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+<h1>📋 Registre Prise / Dépôt de Clés</h1>
+
+<input type="text" id="nom" placeholder="Nom de la personne">
+<input type="text" id="cle" placeholder="Nom ou numéro de clé">
+
+<select id="action">
+  <option value="Prise">🔑 Prise de clé</option>
+  <option value="Dépôt">📥 Dépôt de clé</option>
+</select>
+
+<p><strong>✍️ Signature obligatoire :</strong></p>
+<canvas id="signature"></canvas>
+<button onclick="effacerSignature()">Effacer la signature</button>
+
+<button onclick="ajouter()">Ajouter au registre</button>
+
+<table>
+<thead>
+<tr>
+<th>Nom</th>
+<th>Clé</th>
+<th>Action</th>
+<th>Date</th>
+<th>Heure</th>
+<th>Signature</th>
+<th>Supprimer</th>
+</tr>
+</thead>
+<tbody id="liste"></tbody>
+</table>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getAnalytics } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-analytics.js";
+import { getFirestore, collection, addDoc, onSnapshot, query, orderBy, deleteDoc, doc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyAynIxkmln-gmtdeCbDE2LfZajAB-VxstQ",
+  authDomain: "registre-cle-2.firebaseapp.com",
+  projectId: "registre-cle-2",
+  storageBucket: "registre-cle-2.firebasestorage.app",
+  messagingSenderId: "574607597947",
+  appId: "1:574607597947:web:76b738d51ab6e2134a1dde",
+  measurementId: "G-4R50P4Y9XK"
+};
+
+const app = initializeApp(firebaseConfig);
+getAnalytics(app);
+const db = getFirestore(app);
+
+// 🎨 Signature
+const canvas = document.getElementById("signature");
+const ctx = canvas.getContext("2d");
+
+canvas.width = canvas.offsetWidth;
+canvas.height = 200;
+
+let dessine = false;
+
+canvas.addEventListener("mousedown", () => dessine = true);
+canvas.addEventListener("mouseup", () => { dessine = false; ctx.beginPath(); });
+canvas.addEventListener("mousemove", dessiner);
+
+canvas.addEventListener("touchstart", () => dessine = true);
+canvas.addEventListener("touchend", () => { dessine = false; ctx.beginPath(); });
+canvas.addEventListener("touchmove", dessinerTouch);
+
+function dessiner(e) {
+  if (!dessine) return;
+  ctx.lineWidth = 2;
+  ctx.lineCap = "round";
+  ctx.strokeStyle = "black";
+
+  ctx.lineTo(e.offsetX, e.offsetY);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(e.offsetX, e.offsetY);
+}
+
+function dessinerTouch(e) {
+  e.preventDefault();
+  let rect = canvas.getBoundingClientRect();
+  let touch = e.touches[0];
+  let x = touch.clientX - rect.left;
+  let y = touch.clientY - rect.top;
+
+  if (!dessine) return;
+
+  ctx.lineWidth = 2;
+  ctx.lineCap = "round";
+  ctx.strokeStyle = "black";
+
+  ctx.lineTo(x, y);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+}
+
+window.effacerSignature = function () {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+};
+
+// 📤 Ajouter entrée
+window.ajouter = async function () {
+  let nom = document.getElementById("nom").value.trim();
+  let cle = document.getElementById("cle").value.trim();
+  let action = document.getElementById("action").value;
+
+  if (!nom || !cle) {
+    alert("Merci de remplir tous les champs !");
+    return;
+  }
+
+  let vide = canvas.toDataURL() === document.createElement("canvas").toDataURL();
+  if (vide) {
+    alert("Signature obligatoire !");
+    return;
+  }
+
+  let maintenant = new Date();
+
+  await addDoc(collection(db, "registre_cles"), {
+    nom,
+    cle,
+    action,
+    date: maintenant.toLocaleDateString(),
+    heure: maintenant.toLocaleTimeString(),
+    signature: canvas.toDataURL()
+  });
+
+  document.getElementById("nom").value = "";
+  document.getElementById("cle").value = "";
+  effacerSignature();
+};
+
+// ❌ Supprimer avec code secret
+window.supprimer = async function (id) {
+  let code = prompt("Entrez le code de suppression :");
+
+  if (code !== "250825") {
+    alert("❌ Code incorrect — suppression refusée");
+    return;
+  }
+
+  if (!confirm("Confirmer la suppression ?")) return;
+
+  await deleteDoc(doc(db, "registre_cles", id));
+  alert("✅ Entrée supprimée");
+};
+
+// 📥 Charger registre temps réel
+const liste = document.getElementById("liste");
+const q = query(collection(db, "registre_cles"), orderBy("date", "desc"));
+
+onSnapshot(q, (snapshot) => {
+  liste.innerHTML = "";
+  snapshot.forEach((docSnap) => {
+    let item = docSnap.data();
+    let id = docSnap.id;
+
+    liste.innerHTML += `
+      <tr>
+        <td>${item.nom}</td>
+        <td>${item.cle}</td>
+        <td>${item.action}</td>
+        <td>${item.date}</td>
+        <td>${item.heure}</td>
+        <td><img class="signature-img" src="${item.signature}"></td>
+        <td><span class="delete-btn" onclick="supprimer('${id}')">❌</span></td>
+      </tr>
+    `;
+  });
+});
+</script>
+
+</body>
+</html>
